@@ -55,6 +55,7 @@ RESTIC_EXECUTABLE = "restic"
 
 ## Features
 
+- **Real-time output**: All subprocess output is displayed in real-time as it happens
 - **Error handling**: Automatic retry for in-place writing errors
 - **Progress tracking**: Shows which snapshot is being processed
 - **Timestamp preservation**: Converts Duplicacy timestamps to Restic format
@@ -82,8 +83,15 @@ Will migrate 18 snapshots from newest to oldest:
 Revision: 1659
 Timestamp: 2025-10-31 02:46:00
 Running duplicacy restore for revision 1659 (attempt 1)
+[STDOUT] Restoring /etc to revision 1659
+[STDOUT] Downloaded chunk 1 of 150 (0.7%)
+[STDOUT] Downloaded chunk 50 of 150 (33.3%)
+...
 Successfully restored revision 1659
 Running restic backup with timestamp 2025-10-31 02:46:00
+[STDOUT] Files:        1234 new,     0 changed,     0 unmodified
+[STDOUT] Dirs:         567 new,     0 changed,     0 unmodified
+...
 Successfully created restic backup
 Successfully migrated revision 1659
 ...

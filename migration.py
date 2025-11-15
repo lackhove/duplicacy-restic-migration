@@ -17,6 +17,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -67,6 +68,56 @@ def run_command(
         if e.stderr:
             logger.error(f"STDERR:\n{e.stderr}")
         raise
+
+
+def run_command_realtime(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+    """Run a command with real-time output streaming."""
+    process = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        bufsize=1,
+        universal_newlines=True,
+    )
+
+    stdout_lines = []
+    stderr_lines = []
+
+    def read_stdout():
+        if process.stdout:
+            for line in process.stdout:
+                line = line.rstrip("\n")
+                if line:  # Only log non-empty lines
+                    stdout_lines.append(line)
+                    logger.info(f"[STDOUT] {line}")
+
+    def read_stderr():
+        if process.stderr:
+            for line in process.stderr:
+                line = line.rstrip("\n")
+                if line:  # Only log non-empty lines
+                    stderr_lines.append(line)
+                    logger.warning(f"[STDERR] {line}")
+
+    # Start threads to read streams concurrently
+    stdout_thread = threading.Thread(target=read_stdout, daemon=True)
+    stderr_thread = threading.Thread(target=read_stderr, daemon=True)
+
+    stdout_thread.start()
+    stderr_thread.start()
+
+    # Wait for process to complete
+    return_code = process.wait()
+
+    # Wait for threads to finish reading
+    stdout_thread.join()
+    stderr_thread.join()
+
+    # Return CompletedProcess-like object
+    return subprocess.CompletedProcess(
+        cmd, return_code, stdout="\n".join(stdout_lines), stderr="\n".join(stderr_lines)
+    )
 
 
 def parse_restic_snapshots() -> set[datetime]:
@@ -162,13 +213,14 @@ def run_duplicacy_restore(revision: int, dry_run: bool = False) -> bool:
     """
     cmd = [
         DUPLICACY_EXECUTABLE,
+        "-v",
         "restore",
         "--r",
         str(revision),
-        "-hash",
         "-delete",
         "-overwrite",
         "-persist",
+        "-threads=8"
     ]
 
     for attempt in range(MAX_RETRIES):
@@ -182,17 +234,7 @@ def run_duplicacy_restore(revision: int, dry_run: bool = False) -> bool:
                 logger.info(f"Successfully restored revision {revision}")
                 return True
 
-            result = subprocess.run(cmd, capture_output=True, text=True, check=False)
-
-            # Log the output
-            if result.stdout:
-                logger.info(
-                    f"Duplicacy restore output for revision {revision}:\n{result.stdout}"
-                )
-            if result.stderr:
-                logger.warning(
-                    f"Duplicacy restore stderr for revision {revision}:\n{result.stderr}"
-                )
+            result = run_command_realtime(cmd)
 
             if result.returncode == 0:
                 logger.info(f"Successfully restored revision {revision}")
@@ -256,13 +298,7 @@ def run_restic_backup(timestamp: str, dry_run: bool = False) -> bool:
             logger.info("Successfully created restic backup")
             return True
 
-        result = subprocess.run(cmd, capture_output=True, text=True, check=False)
-
-        # Log the output
-        if result.stdout:
-            logger.info(f"Restic backup output:\n{result.stdout}")
-        if result.stderr:
-            logger.warning(f"Restic backup stderr:\n{result.stderr}")
+        result = run_command_realtime(cmd)
 
         if result.returncode == 0:
             logger.info("Successfully created restic backup")
